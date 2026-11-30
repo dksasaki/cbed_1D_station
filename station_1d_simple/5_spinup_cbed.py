@@ -32,22 +32,18 @@ solution: starting from the current state stalled at an OM imbalance of
 -0.15% of J.OM and ran to max_newton (10 steps, ~480 model years per cell);
 from cbed2py's own start one cell converged in 5 steps (145 model years, ~5 min).
 
-Run with the python of $CBED_TOOLS/.pixi (rpy2, R, cbed2py), on a compute node:
-    export PATH=$CBED_TOOLS/.pixi/envs/default/bin:$PATH
-    export PYTHONPATH=$CBED_TOOLS/scripts          # for "import cbed_wrapper"
+Run it from the experiment folder, on a compute node, with any python (set CBED_FORCING_RUN and
+CBED_TOOLS in config.sh first):
     python3 5_spinup_cbed.py
+The script reads CBED_TOOLS from config.sh, puts $CBED_TOOLS/scripts on sys.path (for
+"import cbed_wrapper") and, if it was not started with the python of $CBED_TOOLS/.pixi
+(rpy2, R, cbed2py), starts itself again with that python, so nothing is exported in the shell.
 """
 import glob
 import os
 import shutil
+import sys
 import time
-
-import numpy as np
-import xarray as xr
-
-import cbed_wrapper as cw        # $CBED_TOOLS/scripts, on PYTHONPATH (see "Run with" above)
-
-RHO_0 = 1035.0          # [kg m-3] as cobalt%Rho_0 in generic_CBED.F90
 
 
 def read_config(path="config.sh"):
@@ -61,7 +57,29 @@ def read_config(path="config.sh"):
     return config
 
 
+def use_cbed_tools(tools):
+    """Make "import cbed_wrapper" work: its folder on sys.path, and this script run by the python of
+    cbed_R2py, whose bin folder must also be first on PATH (rpy2 finds R there)."""
+    env_bin = os.path.join(tools, ".pixi", "envs", "default", "bin")
+    if not os.path.isdir(env_bin):
+        sys.exit(f"CBED_TOOLS in config.sh ({tools!r}) must be the cbed_R2py clone with its .pixi environment")
+    if os.environ.get("STEP5_IN_CBED_ENV") != "1":
+        os.environ["STEP5_IN_CBED_ENV"] = "1"       # so that the new process does not start another
+        os.environ["PATH"] = env_bin + os.pathsep + os.environ["PATH"]
+        os.execv(os.path.join(env_bin, "python3"), ["python3"] + sys.argv)
+    sys.path.insert(0, os.path.join(tools, "scripts"))
+
+
 config = read_config()
+use_cbed_tools(config.get("CBED_TOOLS", ""))
+
+import numpy as np                  # after use_cbed_tools: the python is the one of cbed_R2py from here on
+import xarray as xr
+
+import cbed_wrapper as cw           # $CBED_TOOLS/scripts
+
+RHO_0 = 1035.0          # [kg m-3] as cobalt%Rho_0 in generic_CBED.F90
+
 
 folder = f"model/INPUT/cbed/{config['STATION']}"
 state_file = f"{folder}/generic_CBED.res.nc"
