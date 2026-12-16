@@ -13,7 +13,7 @@
 #   so each edge ramps over one record (a finer freq gives sharper edges).
 #
 # The default rates are STRESS-TEST values, not realistic kelp fluxes:
-#   source  1.0 x 1e-2 = 0.01 mol N m-2 s-1 for 8 days: about 7e3 mol N m-2 in total
+#   source  1.0 x 1e-4 = 1e-4 mol N m-2 s-1 for 8 days: about 70 mol N m-2 in total
 #   sink    1.0 x 1e-6 = 1e-6 mol N kg-1 s-1, about 86 mmol N m-3 per day in each cell,
 #           capped by the NO3 present, so the 0-20 m layers lose their NO3 over Apr-Jun
 # For a forcing that varies in time, see "Kelp" in README.md.
@@ -22,7 +22,7 @@
 [source]
 enabled = true
 freq    = "D"                              # pandas frequency of the time axis
-rate    = 1.0                              # ndet_addition, before the data_table scale (1e-2)
+rate    = 1.0                              # ndet_addition, before the data_table scale (1e-4)
 active  = [["2018-01-03", "2018-01-10"]]   # e.g. [["2018-03-01", "2018-03-15"], ["2018-05-01", "2018-06-30"]]
 
 # do_external_sink: NO3 uptake (PO4, Fe via data_table) in the layers inside depth.
