@@ -154,10 +154,12 @@
        co2_calc = 'mocsy'
        imbalance_tolerance=1.0e-6
        as_param_cobalt='W92'
-       ! not read: COBALT takes these two switches from COBALT_input; kept equal to it
+       ! not used: COBALT takes these two switches from COBALT_input. Both files are
+       ! written by 2d_make_kelp.py from kelp.toml; do not edit them here
        do_external_source=.true.
        do_external_sink=.false.
-       do_cbed = .true.
+       ! CBED on/off: run.sh fills it in from CBED in config.sh
+       do_cbed = @DO_CBED@
 /
 
 

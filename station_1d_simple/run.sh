@@ -43,6 +43,33 @@ experiment=$(basename "$PWD")
 cd model
 source env.sh
 
+# CBED on/off (config.sh) and the kelp switches (written into COBALT_input by step 2d from kelp.toml)
+case "$CBED" in
+    on)  do_cbed=.true. ;;
+    off) do_cbed=.false. ;;
+    *)   echo "ERROR: CBED in config.sh must be on or off, not '$CBED'" >&2; exit 1 ;;
+esac
+switch() {   # the value (True/False) of a switch in COBALT_input
+    sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*\([A-Za-z.]*\).*/\1/p" COBALT_input
+}
+kelp_source=$(switch do_external_source)
+kelp_sink=$(switch do_external_sink)
+for v in "do_external_source=$kelp_source" "do_external_sink=$kelp_sink"; do
+    case "${v#*=}" in
+        True|False) ;;
+        *) echo "ERROR: model/COBALT_input: ${v%%=*} is '${v#*=}', expected True or False: rerun python3 2d_make_kelp.py" >&2; exit 1 ;;
+    esac
+done
+if [ "$kelp_source" = True ] && [ ! -e INPUT/mask_addition.nc ]; then
+    echo "ERROR: the kelp source is on but model/INPUT/mask_addition.nc is missing: run python3 2d_make_kelp.py" >&2
+    exit 1
+fi
+if [ "$kelp_sink" = True ] && [ ! -e INPUT/mask_e_juptake.nc ]; then
+    echo "ERROR: the kelp sink is on but model/INPUT/mask_e_juptake.nc is missing: run python3 2d_make_kelp.py" >&2
+    exit 1
+fi
+echo "=== CBED=$CBED, kelp source=$kelp_source, kelp sink=$kelp_sink"
+
 if [ "$MODE" = repeat ]; then
     SEGMENTS=$(seq -f "seg%02g" 1 "$NSEG")
 else
@@ -95,20 +122,29 @@ for segment in $SEGMENTS; do
 
     # 5. the initial state
     #    remove the restart links of the previous segment (and a stale coupler.res,
-    #    which would otherwise set the start date), then link the cold-start CBED state:
-    #    the step 2/5 state, or its copy with the kelp pools from step 2e if there is one
+    #    which would otherwise set the start date), then, with CBED on, link the cold-start
+    #    CBED state: the step 2/5 state, or, with the kelp source on, its copy with the kelp
+    #    pools from step 2e (CBED stops without them)
     find INPUT -maxdepth 1 -type l -lname '../RESTART_*' -delete
-    rm -f INPUT/coupler.res
-    cbed_state=generic_CBED.res.nc
-    if [ -e "INPUT/cbed/$STATION/generic_CBED.res.kelp.nc" ]; then
-        if [ "INPUT/cbed/$STATION/generic_CBED.res.nc" -nt "INPUT/cbed/$STATION/generic_CBED.res.kelp.nc" ]; then
-            echo "ERROR: cbed/$STATION/generic_CBED.res.kelp.nc is older than generic_CBED.res.nc: rerun python3 2e_make_kelp_ic.py" >&2
-            exit 1
+    rm -f INPUT/coupler.res INPUT/generic_CBED.res.nc
+    if [ "$CBED" = on ]; then
+        cbed_state=generic_CBED.res.nc
+        if [ "$kelp_source" = True ]; then
+            cbed_state=generic_CBED.res.kelp.nc
+            if [ ! -e "INPUT/cbed/$STATION/$cbed_state" ]; then
+                echo "ERROR: the kelp source and CBED are on but cbed/$STATION/$cbed_state is missing: run python3 2e_make_kelp_ic.py" >&2
+                exit 1
+            fi
+            if [ "INPUT/cbed/$STATION/generic_CBED.res.nc" -nt "INPUT/cbed/$STATION/$cbed_state" ]; then
+                echo "ERROR: cbed/$STATION/$cbed_state is older than generic_CBED.res.nc: rerun python3 2e_make_kelp_ic.py" >&2
+                exit 1
+            fi
         fi
-        cbed_state=generic_CBED.res.kelp.nc
+        ln -sf "cbed/$STATION/$cbed_state" INPUT/generic_CBED.res.nc
+        if [ -z "$previous" ]; then echo "    CBED starts from model/INPUT/cbed/$STATION/$cbed_state"; fi
+    elif [ -z "$previous" ]; then
+        echo "    CBED is off"
     fi
-    ln -sf "cbed/$STATION/$cbed_state" INPUT/generic_CBED.res.nc
-    if [ -z "$previous" ]; then echo "    CBED starts from model/INPUT/cbed/$STATION/$cbed_state"; fi
     if [ -z "$previous" ] && [ "$IC_MODE" = restart ]; then
         # start from a spun-up water column and ice (IC_RESTART, e.g. the last restart of a
         # spin-up); CBED from cbed/$STATION/ (steps 2/5), not the restart's own CBED state
@@ -138,12 +174,14 @@ for segment in $SEGMENTS; do
         -e "s|@FORCE_DATE@|$force_date|" \
         -e "s|@MONTHS@|12|" \
         -e "s|@DAYS@|0|" \
+        -e "s|@DO_CBED@|$do_cbed|" \
         input.nml.base > input.nml
 
-    # 7. run the model
+    # 7. run the model; a finished segment leaves the ocean restart (and, with CBED on, CBED's)
     mpiexec -np 1 ./mom6 > "history/$segment/model.out" 2> "history/$segment/model.err"
-    if [ ! -f RESTART/generic_CBED.res.nc ]; then
-        echo "ERROR: $segment wrote no RESTART/generic_CBED.res.nc, see model/history/$segment/model.err" >&2
+    if [ "$CBED" = on ]; then restart=generic_CBED.res.nc; else restart=MOM.res.nc; fi
+    if [ ! -f "RESTART/$restart" ]; then
+        echo "ERROR: $segment wrote no RESTART/$restart, see model/history/$segment/model.err" >&2
         exit 1
     fi
 

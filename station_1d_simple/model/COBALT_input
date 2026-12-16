@@ -1,3 +1,4 @@
 do_case2_mod = True
+! do_external_source / do_external_sink: written by 2d_make_kelp.py from kelp.toml; do not edit here
 do_external_source = True
 do_external_sink = False

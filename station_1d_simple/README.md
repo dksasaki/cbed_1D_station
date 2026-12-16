@@ -8,6 +8,7 @@ A single-column MOM6 + SIS2 + COBALT + CBED experiment at one station: a 0.4° b
 
 - [Building the experiment](#building-the-experiment)
 - [True 1D](#true-1d)
+- [CBED on or off](#cbed-on-or-off)
 - [Kelp](#kelp)
 - [Starting from a spun-up column](#starting-from-a-spun-up-column)
 - [Step 5: a CBED state in equilibrium with this column](#step-5-a-cbed-state-in-equilibrium-with-this-column-optional)
@@ -69,8 +70,8 @@ source config.sh                # puts FRE-NCtools and python on PATH (once per 
 python3 2_make_cbed.py          # CBED initial state -> model/INPUT/cbed/<STATION>/
 python3 2b_make_glorys.py       # T, S, SSH initial state -> model/INPUT/glorys/<STATION>/
 python3 2c_make_bgc.py          # COBALT tracer initial state -> model/INPUT/bgc/<STATION>/
-python3 2d_make_kelp.py         # kelp sources and sinks -> model/INPUT/kelp/<STATION>/   (see "Kelp")
-python3 2e_make_kelp_ic.py      # kelp pools in the CBED initial state (after step 2, and after 5)
+python3 2d_make_kelp.py         # kelp sources and sinks -> model/INPUT/kelp/<STATION>/, and the kelp switches (see "Kelp")
+python3 2e_make_kelp_ic.py      # kelp pools in the CBED initial state, if needed (after steps 2d, 2 and 5)
 python3 3_make_sponge.py        # nudging files  -> model/INPUT/sponge/<STATION>/   (a few minutes)
 python3 4_make_jpoc.py          # ONLY for the biot_bioi executable, see below
 
@@ -86,18 +87,32 @@ All steps are run from the experiment folder (the top), not from `model/`.
 | `2_make_cbed.py` | copies the wet column of a regional CBED solution nearest to `LAT/LON` into every cell | `CBED_IC` | `model/INPUT/cbed/<STATION>/generic_CBED.res.nc`, `build.log`, `source.txt` |
 | `2b_make_glorys.py` | copies the nearest ocean cell of the regional GLORYS state into each cell (the regional file has no lon/lat, so MOM6 cannot interpolate it) | `IC_DIR`, `YEAR0` | `model/INPUT/glorys/<STATION>/glorys_ic_station.nc`, `build.log`, `source.txt` |
 | `2c_make_bgc.py` | cuts the regional COBALT tracer state to the station with a finite `_FillValue` (a NaN fill makes MOM6 treat every point as missing) | `IC_DIR` | `model/INPUT/bgc/<STATION>/bgc_ic_station.nc`, `build.log`, `source.txt` |
-| `2d_make_kelp.py` | the kelp forcing that COBALT reads through data_override: a detritus source into the bottom layer and/or a nutrient sink in chosen layers, the same in every cell, on a time axis over the run years | `STATION`, `DEPTH`, `MODE`, `YEAR0/1`, `kelp.toml`, the step 1 grid | `model/INPUT/kelp/<STATION>/mask_addition.nc`, `mask_e_juptake.nc`, `build.log` |
-| `2e_make_kelp_ic.py` | optional (`[ic] cbed` in `kelp.toml`): a copy of the CBED state with the kelp pools CBED reads when `do_external_source` is on (`cbed_om1/2/3_kelp`, zeros laid out like `cbed_om1..3`); the step 2/5 file is not modified, and `run.sh` starts CBED from the copy when it exists | `STATION`, `kelp.toml`, the step 2 (or 5) state | `model/INPUT/cbed/<STATION>/generic_CBED.res.kelp.nc`, + a line in `build.log` |
+| `2d_make_kelp.py` | the kelp forcing that COBALT reads through data_override: a detritus source into the bottom layer and/or a nutrient sink in chosen layers, the same in every cell, on a time axis over the run years. Also writes the kelp switches from `kelp.toml` into `model/COBALT_input` and `model/input.nml.base`, and removes the file of a disabled case | `STATION`, `DEPTH`, `MODE`, `YEAR0/1`, `kelp.toml`, the step 1 grid | `model/INPUT/kelp/<STATION>/mask_addition.nc`, `mask_e_juptake.nc`, `build.log`; the switch lines in `model/COBALT_input`, `model/input.nml.base` |
+| `2e_make_kelp_ic.py` | only with the kelp source and `CBED=on`: a copy of the CBED state with the kelp pools CBED reads then (`cbed_om1/2/3_kelp`, zeros laid out like `cbed_om1..3`); the step 2/5 file is not modified. In any other setting it makes nothing and deletes a leftover copy | `STATION`, `CBED`, `kelp.toml`, the step 2 (or 5) state | `model/INPUT/cbed/<STATION>/generic_CBED.res.kelp.nc`, + a line in `build.log` |
 | `3_make_sponge.py` | monthly means at the station → nudging files | `MODE`, `YEAR0/1`, `SPONGE_TAU`, `GLORYS_DIR`, `COBALT_DIR` | `model/INPUT/sponge/<STATION>/sponge_ts.nc`, `sponge_bgc.nc`, `sponge_damping.nc`, `build.log`, `build.txt` |
 | `4_make_jpoc.py` | mean POC flux for the biot_bioi build | `COBALT_DIR`, `YEAR0` | `model/INPUT/cbed/<STATION>/fntot_btm_mean.nc` |
 | `5_spinup_cbed.py` | optional, after a run: the CBED state in equilibrium with this column's forcing (offline Newton–Krylov, no first guess, one cell copied to all 16, about 5 min); replaces the step 2 state, which is kept as `generic_CBED.res.from_step2.nc`. Needs cbed_R2py; see "Step 5" below. Rerun step 2e after it if the kelp CBED state is used | `CBED_FORCING_RUN`, `CBED_TOOLS`, `DEPTH`, `cbed_spinup.toml` | `model/INPUT/cbed/<STATION>/generic_CBED.res.nc`, `build.log`, `source.txt` |
-| `run.sh` | runs the segments in `model/`, `SEGS_PER_JOB` per job, then submits the next job | `MODE`, `YEAR0/1`, `NSEG`, `SEGS_PER_JOB`, `ERA5_DIR` | `model/history/<seg>/`, `model/RESTART_<seg>/` |
+| `run.sh` | runs the segments in `model/`, `SEGS_PER_JOB` per job, then submits the next job. Checks first that the kelp files and the CBED state the switches need are there | `MODE`, `YEAR0/1`, `NSEG`, `SEGS_PER_JOB`, `ERA5_DIR`, `CBED`, the switches in `model/COBALT_input` | `model/history/<seg>/`, `model/RESTART_<seg>/` |
 
 **Jobs.** This follows how the GofME experiments were run. Each job runs at most `SEGS_PER_JOB` new segments (default 10; a segment takes about 35–45 min, and the limit is 8 h). If segments remain, it submits the next job under the same name, until all are done. A failed segment stops the chain; fix the problem and `sbatch` again, which continues after the last finished segment. For a slow station (the slope runs took up to 46 min per segment), use `SEGS_PER_JOB=9`. To run everything in one long job instead, set `SEGS_PER_JOB` to `NSEG` and submit with a longer limit, e.g. `sbatch -J name --time=1-12:00:00 run.sh`.
 
 ## True 1D
 
 All 16 cells of the 4 × 4 are the same point. `LAT` and `LON` in `config.sh` (the box centre) are also the source: steps 2, 2b, 2c and 3 copy the regional column nearest to them (NWA25 i=300, j=331, 156.3 m) into every cell. `DEPTH` is that column's depth, and the `por` line of `model/data_table` holds its porosity (the `porosity_final.nc` value nearest to that point). For another column, change `LAT`, `LON`, `DEPTH` and that value.
+
+## CBED on or off
+
+`CBED` in `config.sh` (`on` or `off`) switches the CBED sediment model. `run.sh` writes it into `do_cbed` of `model/input.nml.base` (the `@DO_CBED@` placeholder) for every segment. Do not set `do_cbed` by hand.
+
+| | `CBED=on` | `CBED=off` |
+|---|---|---|
+| bottom fluxes | from CBED | from COBALT's own sediment scheme |
+| CBED start state (`model/INPUT/generic_CBED.res.nc`) | linked by `run.sh`: the step 2/5 state, or the kelp copy from step 2e with the kelp source on | not linked |
+| steps 2 and 5 | needed (2) / optional (5) | not needed; step 5 stops |
+| end-of-segment check in `run.sh` | `RESTART/generic_CBED.res.nc` | `RESTART/MOM.res.nc` |
+| CBED diagnostics in `model/diag_table` | written | not registered: FMS writes a warning for each and goes on |
+
+The kelp source and sink work in both settings: with `CBED=off`, COBALT adds the kelp detritus to the bottom carbon rain of its own sediment scheme.
 
 ## Kelp
 
@@ -109,9 +124,20 @@ The sinksource executable can add kelp sources and sinks, read through FMS data_
 | sink | `do_external_sink` | `mask_e_juptake.nc` | removes NO3 (and PO4, Fe) in the masked layers, capped by what is there: `e_juptake_no3` × 1e-6 = mol N kg-1 s-1 |
 
 - **Settings.** The rate, the active windows and the time step of each case are in `kelp.toml`. For the sink, `depth` is a `[top, bottom]` range of nominal layer centres (from `vgrid_75_2m.nc`) above `DEPTH`. The forcing is the same in all 16 cells. The time axis runs from `YEAR0` to the last run year + 1; in `repeat` mode every segment replays `YEAR0`'s windows.
-- **Switches.** COBALT takes the switches from `model/COBALT_input` only. `model/input.nml.base` (`&generic_COBALT_nml`) has entries with the same names, which COBALT reads but does not use; keep them equal to `COBALT_input` anyway. With the switch on, the matching file must exist, so run step 2d first. With it off, the data_table lines are never read.
-- **Rerun step 2d** after changing `kelp.toml`, `YEAR0/1` or `MODE`.
-- **Kelp pools.** With the source on, CBED reads `cbed_om1/2/3_kelp` from its initial state even on a cold start, and stops if they are missing. Step 2e (if `[ic] cbed = true` in `kelp.toml`) creates `generic_CBED.res.kelp.nc`, the step 2/5 state plus these pools as zeros, and `run.sh` starts CBED from it when it exists. `run.sh` stops if it is older than `generic_CBED.res.nc`, so rerun step 2e after steps 2 or 5. To start from the step 2/5 state again, delete the kelp file. COBALT's `ndet_kelp` starts at zero through `ndet_kelp_requires_restart = f` in `model/field_table`.
+- **Switches: set them in `kelp.toml` only.** `[source] enabled` and `[sink] enabled` are the switches. Step 2d writes them into `do_external_source` / `do_external_sink` of `model/COBALT_input` (the file COBALT reads them from) and of `model/input.nml.base` (`&generic_COBALT_nml`, read but not used), and logs it in `kelp/<STATION>/build.log`. Do not edit those lines by hand. Step 2d also deletes the file and link of a disabled case. Before the first segment, `run.sh` stops if a switch is on and its file is missing.
+- **Rerun steps 2d and 2e** after changing `kelp.toml`, `YEAR0/1`, `MODE` or `CBED`.
+- **Kelp pools.** With the source on and `CBED=on`, CBED reads `cbed_om1/2/3_kelp` from its initial state even on a cold start, and stops if they are missing; in every other setting it does not have them. Step 2e creates `generic_CBED.res.kelp.nc`, the step 2/5 state plus these pools as zeros, exactly in that case, and deletes a leftover one otherwise. `run.sh` then starts CBED from it, and stops if it is missing or older than `generic_CBED.res.nc`, so rerun step 2e after steps 2 or 5. COBALT's `ndet_kelp` starts at zero through `ndet_kelp_requires_restart = f` in `model/field_table`.
+- **Diagnostics.** `model/diag_table*` keeps the kelp lines of CBED (`cbed_om1/2/3_kelp_conc`, `cbed_burial_om_kelp`) in every setting. Without the source (or with `CBED=off`) these fields are not registered, and FMS writes a warning for each in `model.err`; the run is not affected. There is no need to edit `diag_table` when the switches change.
+- **The default rates are stress-test values**, not realistic kelp fluxes. The source puts 1.0 × 1e-2 = 0.01 mol N m-2 s-1 into the bottom layer for 8 days (3–10 Jan), about 7e3 mol N m-2 in total. The sink takes 1e-6 mol N kg-1 s-1 (about 86 mmol N m-3 per day) from every layer in 0–20 m over Apr–Jun, capped by the NO3 there, so it empties those layers of NO3. Set `rate` and `active` in `kelp.toml` for a realistic case.
+
+**A forcing that varies in time (suggested change, not implemented).** Step 2d builds each case as `rate × time_signal(times, active)` (`source_dataset` and `sink_dataset` in `2d_make_kelp.py`): a constant rate, switched on inside the `active` windows. For a measured or modelled series, for example a seasonal cycle of kelp detritus production:
+
+1. Add an optional key to the case in `kelp.toml`, for example `series = "kelp_source.csv"`, a file with the columns `date,rate` (the rate before the data_table scale, as `rate` now).
+2. In `2d_make_kelp.py`, when `series` is set, read the file with `pandas.read_csv(..., parse_dates=["date"])`, interpolate it onto `times` (`series.set_index("date")["rate"].reindex(times).interpolate("time")`), and use it in place of `case["rate"] * time_signal(...)`; ignore `rate` and `active` then.
+3. Stop if the series does not cover the time axis (`YEAR0`-01-01 to the last run year + 1), as `time_signal` does now for `active`, because the model stops if its clock leaves the axis.
+4. Choose `freq` no coarser than the series, since data_override interpolates linearly between records.
+
+For the sink, the series sets the rate in time only; the layers stay those of `depth`. A rate that also varies with depth would need a `(time, z)` table instead.
 
 ## Starting from a spun-up column
 
@@ -170,8 +196,8 @@ python3 5_spinup_cbed.py        # on a compute node, about 5 min
 # --- check that the spin-up converged (the build.log must say converged=True)
 cat model/INPUT/cbed/<STATION>/build.log
 
-# --- only if the kelp CBED state is used: it is now older than the new state, and run.sh stops
-python3 2e_make_kelp_ic.py
+# --- with the kelp source on: the kelp CBED state is now older than the new state, and run.sh stops
+python3 2e_make_kelp_ic.py      # with the source off it does nothing
 
 # --- run 2: starts from the step 5 CBED state
 sbatch -J $(basename $PWD) run.sh

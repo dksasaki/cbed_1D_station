@@ -10,6 +10,9 @@ Writes  model/INPUT/kelp/<STATION>/mask_addition.nc    source, if enabled
         model/INPUT/kelp/<STATION>/mask_e_juptake.nc   sink, if enabled
         model/INPUT/kelp/<STATION>/build.log
         model/INPUT/mask_addition.nc, mask_e_juptake.nc   links to the files above
+        model/COBALT_input, model/input.nml.base        the switches do_external_source /
+                                                        do_external_sink, from [source|sink] enabled
+Removes the file and link of a disabled case, so no forcing of an earlier setting is left.
 
 Why: the sinksource build of COBALT reads the kelp forcing through FMS
 data_override (the kelp lines of model/data_table):
@@ -24,9 +27,12 @@ pdet/fedet and po4/fed read these same variables with Redfield-type scale factor
 A field with a time axis is interpolated in time, and the model stops if its
 clock leaves the axis, so the axis spans every year the run simulates.
 True 1D: the 16 cells are the same column, so every cell gets the same forcing.
-The switches are do_external_source / do_external_sink in model/COBALT_input.
+The switches are do_external_source / do_external_sink in model/COBALT_input, the
+file COBALT reads them from; input.nml.base has the same names, read but not used.
+This step writes both, so kelp.toml is the only place to set them.
 """
 import os
+import re
 import tomllib
 
 import numpy as np
@@ -35,6 +41,7 @@ import xarray as xr
 
 FILL = 1.0e20
 FILES = {"source": "mask_addition.nc", "sink": "mask_e_juptake.nc"}
+SWITCHES = {"source": "do_external_source", "sink": "do_external_sink"}
 ATTRS = {
     "mask_addition_t": {"long_name": "kelp detritus source mask", "units": "1"},
     "ndet_addition": {"long_name": "kelp N detritus flux to the bottom layer",
@@ -132,6 +139,20 @@ def report(name, case, ds, path):
             f"{int(active.sum())} of {times.size} records active"]
 
 
+def set_switch(path, name, on, true, false):
+    """Rewrite the one line 'name = value' of path (a comment line does not count)."""
+    pattern = re.compile(rf"^(\s*{name}\s*=\s*)\S+(.*)$", re.MULTILINE)
+    with open(path) as f:
+        text = f.read()
+    found = pattern.findall(text)
+    if len(found) != 1:
+        raise SystemExit(f"ERROR: {path} has {len(found)} lines '{name} = ...', expected 1")
+    value = true if on else false
+    with open(path, "w") as f:
+        f.write(pattern.sub(rf"\g<1>{value}\g<2>", text))
+    return f"{path}: {name} = {value}"
+
+
 BUILDERS = {"source": source_dataset, "sink": sink_dataset}
 
 config = read_config()
@@ -149,8 +170,16 @@ units = "days since 1993-01-01"
 log = [f"STATION={config['STATION']} DEPTH={bottom} MODE={config['MODE']} years {year0}..{year1}"]
 for name, build in BUILDERS.items():
     case = kelp[name]
+    if not isinstance(case.get("enabled"), bool):
+        raise SystemExit(f"ERROR: [{name}] enabled in kelp.toml must be true or false")
+    log.append(set_switch("model/COBALT_input", SWITCHES[name], case["enabled"], "True", "False"))
+    log.append(set_switch("model/input.nml.base", SWITCHES[name], case["enabled"], ".true.", ".false."))
     if not case["enabled"]:
         log.append(f"{name}: disabled")
+        for path in (f"model/INPUT/{FILES[name]}", f"{folder}/{FILES[name]}"):
+            if os.path.lexists(path):
+                os.remove(path)
+                log.append(f"  removed {path}")
         continue
     times = pd.date_range(f"{year0}-01-01", f"{year1 + 1}-01-01", freq=case["freq"])
     ds = build(cells, case, times, bottom)

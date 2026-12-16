@@ -57,6 +57,8 @@ def read_config(path="config.sh"):
 
 
 config = read_config()
+if config.get("CBED") != "on":
+    raise SystemExit(f"CBED={config.get('CBED')!r} in config.sh: step 5 spins up CBED, so it needs CBED=on")
 
 # --- 0. the CBED tools' python: cbed_wrapper imports rpy2 (which needs R on PATH) and cbed2py
 tools_env = os.path.join(config["CBED_TOOLS"], ".pixi", "envs", "default")

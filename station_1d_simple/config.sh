@@ -33,6 +33,8 @@ NSEG=10                    # repeat mode only
 IC_MODE=cold               # cold (GLORYS + WOA/ESPER files) | restart (the restart files in IC_RESTART)
 IC_RESTART=                # a folder with a copy of a RESTART_segNN; only used if IC_MODE=restart
 SEGS_PER_JOB=10            # segments per Slurm job; then run.sh submits the next job
+CBED=on                    # on | off: the CBED sediment model (do_cbed in model/input.nml.base, filled in by run.sh)
+                           # kelp is switched in kelp.toml, not here
 
 # --- nudging -----------------------------------------------------------------
 SPONGE_TAU=30              # nudging timescale [days], the same for every variable

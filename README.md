@@ -80,7 +80,7 @@ flowchart TD
     subgraph R2["Run 2: rerun with the CBED state of this column"]
         direction TB
         K["move run 1 aside: model/case_origIC<br>set CBED_FORCING_RUN, CBED_TOOLS"] --> I["5_spinup_cbed.py<br>needs cbed_R2py, about 5 min"]
-        I --> I2["2e_make_kelp_ic.py again<br>if the kelp CBED state is used"]
+        I --> I2["2e_make_kelp_ic.py again<br>if the kelp source is on"]
         I2 --> J["sbatch run.sh<br>new model/history, same inputs"]
     end
     H -- "last year of run 1 is the forcing" --> K
@@ -113,12 +113,11 @@ All of them are plain text files in the experiment copy. Nothing generates them,
 
 | file | what to change |
 |---|---|
-| `config.sh` | `MODE`, `YEAR0`/`YEAR1`, `NSEG`, `IC_MODE`/`IC_RESTART`, `SEGS_PER_JOB`, `SPONGE_TAU`; for step 5 only, `CBED_FORCING_RUN` and `CBED_TOOLS` (the cbed_R2py clone, installed as in 2.1) |
+| `config.sh` | `MODE`, `YEAR0`/`YEAR1`, `NSEG`, `IC_MODE`/`IC_RESTART`, `SEGS_PER_JOB`, `SPONGE_TAU`, `CBED` (`on`/`off`, the CBED sediment model); for step 5 only, `CBED_FORCING_RUN` and `CBED_TOOLS` (the cbed_R2py clone, installed as in 2.1) |
 | `model/MOM_override` | nudging on/off (the block at the end) |
 | `model/diag_table` | the output (a link to `diag_table_no_daily` or `diag_table_with_daily`) |
 | `cbed_spinup.toml` | settings of the optional CBED spin-up (step 5) |
-| `kelp.toml` | the kelp forcing (steps 2d, 2e): source and sink rates, active windows, sink depth range, and whether step 2e creates the kelp CBED state |
-| `model/COBALT_input` | `do_external_source` / `do_external_sink`: the kelp switches COBALT reads. Keep them equal to `enabled` in `kelp.toml` (and to the same entries in `model/input.nml.base`, which COBALT does not read) |
+| `kelp.toml` | the kelp switches and forcing (steps 2d, 2e): source and sink on/off, rates, active windows, sink depth range. Step 2d writes the switches into `model/COBALT_input` and `model/input.nml.base`: do not edit them there. The default rates are stress-test values |
 
 [station_1d_simple/README.md](station_1d_simple/README.md) explains each setting where it is used.
 

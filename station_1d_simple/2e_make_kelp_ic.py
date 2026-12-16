@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-Step 2e - the kelp pools in the CBED initial state (needed with do_external_source).
+Step 2e - the kelp pools in the CBED initial state (needed with the kelp source and CBED on).
 
-Reads   config.sh                                         STATION
-        kelp.toml                                         [ic] cbed: true to create the file below
+Reads   config.sh                                         STATION, CBED
+        kelp.toml                                         [source] enabled
         model/INPUT/cbed/<STATION>/generic_CBED.res.nc    the CBED state from step 2 (or 5), not modified
 Writes  model/INPUT/cbed/<STATION>/generic_CBED.res.kelp.nc   that state + cbed_om1/2/3_kelp
         a line in model/INPUT/cbed/<STATION>/build.log
@@ -15,9 +15,10 @@ laid out like cbed_om1..3, as in the earlier 20260824_kelp_stresstest inputs
 (cbed_init_new.nc). The regional CBED solution that step 2 copies has no kelp pools.
 (COBALT's ndet_kelp needs no file: it starts at zero through model/field_table.)
 
-run.sh starts CBED from generic_CBED.res.kelp.nc when it exists, and stops if it is older
-than generic_CBED.res.nc: rerun this step after steps 2 or 5. With [ic] cbed = false
-nothing is created; delete an earlier kelp file to start CBED from the step 2/5 state.
+The file is made only when it is needed: [source] enabled in kelp.toml and CBED=on in
+config.sh. Otherwise CBED never reads the pools, and a kelp file left from an earlier
+setting is deleted. With the source and CBED on, run.sh starts CBED from this file, and
+stops if it is missing or older than generic_CBED.res.nc: rerun this step after steps 2 or 5.
 """
 import os
 import tomllib
@@ -45,9 +46,20 @@ folder = f"model/INPUT/cbed/{config['STATION']}"
 source = f"{folder}/generic_CBED.res.nc"
 target = f"{folder}/generic_CBED.res.kelp.nc"
 
-if not kelp["ic"]["cbed"]:
-    note = " (an earlier one exists: run.sh will use it; delete it to start from the step 2/5 state)"
-    print(f"Step 2e skipped ([ic] cbed = false in kelp.toml){note if os.path.exists(target) else ''}")
+cbed = config.get("CBED", "")
+if cbed not in ("on", "off"):
+    raise SystemExit(f"ERROR: CBED in config.sh must be on or off, not '{cbed}'")
+source_on = kelp["source"]["enabled"]
+if not (source_on and cbed == "on"):
+    why = "CBED=off in config.sh" if cbed == "off" else "[source] disabled in kelp.toml"
+    line = f"2e_make_kelp_ic.py: no kelp CBED state needed ({why})"
+    if os.path.exists(target):
+        os.remove(target)
+        line += f"; removed {target}"
+    if os.path.isdir(folder):
+        with open(f"{folder}/build.log", "a") as f:
+            f.write(line + "\n")
+    print(line)
     raise SystemExit
 
 # mask_and_scale=False keeps the fill values as they are, so the copy holds the same numbers

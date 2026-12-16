@@ -54,7 +54,8 @@ done
     echo "executable   $EXE"
     echo "cbed IC      $CBED_IC"
     echo "porosity     data_table:$(grep '"por"' model/data_table)"
-    echo "run          mode=$MODE  year0=$YEAR0  year1=$YEAR1  nseg=$NSEG  ic_mode=$IC_MODE"
+    echo "run          mode=$MODE  year0=$YEAR0  year1=$YEAR1  nseg=$NSEG  ic_mode=$IC_MODE  cbed=$CBED"
+    echo "kelp         set in kelp.toml, written into model/COBALT_input by step 2d (see kelp/<STATION>/build.log)"
     echo "sponge       tau=${SPONGE_TAU}d  GLORYS=$GLORYS_DIR  COBALT=$COBALT_DIR"
     echo "created      $(date '+%F %T') by 0_link_data.sh"
 } > experiment.txt
