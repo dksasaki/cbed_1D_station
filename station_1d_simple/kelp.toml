@@ -14,8 +14,10 @@
 #
 # The default rates are STRESS-TEST values, not realistic kelp fluxes:
 #   source  1.0 x 1e-4 = 1e-4 mol N m-2 s-1 for 8 days: about 70 mol N m-2 in total
-#   sink    1.0 x 1e-6 = 1e-6 mol N kg-1 s-1, about 86 mmol N m-3 per day in each cell,
-#           capped by the NO3 present, so the 0-20 m layers lose their NO3 over Apr-Jun
+#   sink    1.0 x 1e-6 = 1e-6 mol N kg-1 s-1, about 89 mol N m-3 per day in each cell
+#           (x 86400 s x 1025 kg m-3), capped by the NO3 present, so the 0-20 m layers
+#           lose their NO3 within a time step, over Apr-Jun; a few mmol N m-3 per day
+#           is a rate of about 1e-5 to 1e-4
 # For a forcing that varies in time, see "Kelp" in README.md.
 
 # do_external_source: N detritus (P, Fe via data_table) added to the bottom layer.

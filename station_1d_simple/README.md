@@ -36,6 +36,9 @@ my_experiment/
 ├── cbed_spinup.toml          settings of step 5
 ├── run.sh                    runs the model inside model/
 ├── run_<jobid>.out           Slurm logs
+├── examples/                 not steps: kelp forcing that varies in time (see "Your own kelp forcing")
+│   ├── make_my_source.py     source pulses -> forcing/my_source.nc
+│   └── make_my_sink.py       seasonal, depth-dependent sink -> model/INPUT/my_sink.nc
 └── model/                    the run directory
     ├── MOM_input, MOM_override, SIS_*, COBALT_*, field_table, data_table,
     │   diag_table*, input.nml.base, env.sh
@@ -123,21 +126,54 @@ The sinksource executable can add kelp sources and sinks, read through FMS data_
 | source | `do_external_source` | `mask_addition.nc` | adds N detritus (and P, Fe from the same field) to the bottom layer: `ndet_addition` × 1e-4 = mol N m-2 s-1 |
 | sink | `do_external_sink` | `mask_e_juptake.nc` | removes NO3 (and PO4, Fe) in the masked layers, capped by what is there: `e_juptake_no3` × 1e-6 = mol N kg-1 s-1 |
 
-- **Settings.** The rate, the active windows and the time step of each case are in `kelp.toml`. For the sink, `depth` is a `[top, bottom]` range of nominal layer centres (from `vgrid_75_2m.nc`) above `DEPTH`. The forcing is the same in all 16 cells. The time axis runs from `YEAR0` to the last run year + 1; in `repeat` mode every segment replays `YEAR0`'s windows.
+- **Settings.** The rate, the active windows and the time step of each case are in `kelp.toml`. For the sink, `depth` is a `[top, bottom]` range of nominal layer centres (from `vgrid_75_2m.nc`) above `DEPTH`. The forcing is the same in all 16 cells. The time axis runs from `YEAR0` to the last run year + 1; in `repeat` mode every segment replays `YEAR0`'s windows. For a time series, a map or a depth profile instead, see [Your own kelp forcing](#your-own-kelp-forcing-bypassing-the-defaults-of-step-2d).
 - **Switches: set them in `kelp.toml` only.** `[source] enabled` and `[sink] enabled` are the switches. Step 2d writes them into `do_external_source` / `do_external_sink` of `model/COBALT_input` (the file COBALT reads them from) and of `model/input.nml.base` (`&generic_COBALT_nml`, read but not used), and logs it in `kelp/<STATION>/build.log`. Do not edit those lines by hand. Step 2d also deletes the file and link of a disabled case. Before the first segment, `run.sh` stops if a switch is on and its file is missing.
 - **Rerun steps 2d and 2e** after changing `kelp.toml`, `YEAR0/1`, `MODE` or `CBED`.
 - **Kelp pools.** With the source on and `CBED=on`, CBED reads `cbed_om1/2/3_kelp` from its initial state even on a cold start, and stops if they are missing; in every other setting it does not have them. Step 2e creates `generic_CBED.res.kelp.nc`, the step 2/5 state plus these pools as zeros, exactly in that case, and deletes a leftover one otherwise. `run.sh` then starts CBED from it, and stops if it is missing or older than `generic_CBED.res.nc`, so rerun step 2e after steps 2 or 5. COBALT's `ndet_kelp` starts at zero through `ndet_kelp_requires_restart = f` in `model/field_table`.
 - **Diagnostics.** `model/diag_table*` keeps the kelp lines of CBED (`cbed_om1/2/3_kelp_conc`, `cbed_burial_om_kelp`) in every setting. Without the source (or with `CBED=off`) these fields are not registered, and FMS writes a warning for each in `model.err`; the run is not affected. There is no need to edit `diag_table` when the switches change.
-- **The default rates are stress-test values**, not realistic kelp fluxes. The source puts 1.0 × 1e-4 = 1e-4 mol N m-2 s-1 into the bottom layer for 8 days (3–10 Jan), about 70 mol N m-2 in total. The data_table scales of the source (`ndet_addition` 1e-4, `pdet_addition` 1e-7, `fedet_addition` 1e-11) were 100 times larger in 202611_kelp; they read the same field, so change them together to keep P:N and Fe:N, or change `rate` in `kelp.toml`. The sink takes 1e-6 mol N kg-1 s-1 (about 86 mmol N m-3 per day) from every layer in 0–20 m over Apr–Jun, capped by the NO3 there, so it empties those layers of NO3. Set `rate` and `active` in `kelp.toml` for a realistic case.
+- **The default rates are stress-test values**, not realistic kelp fluxes. The source puts 1.0 × 1e-4 = 1e-4 mol N m-2 s-1 into the bottom layer for 8 days (3–10 Jan), about 70 mol N m-2 in total. The data_table scales of the source (`ndet_addition` 1e-4, `pdet_addition` 1e-7, `fedet_addition` 1e-11) were 100 times larger in 202611_kelp; they read the same field, so change them together to keep P:N and Fe:N, or change `rate` in `kelp.toml`. The sink takes 1e-6 mol N kg-1 s-1 (about 89 mol N m-3 per day: × 86400 s × 1025 kg m-3) from every layer in 0–20 m over Apr–Jun, capped by the NO3 there, so it empties those layers of NO3 within a time step. A kelp-like uptake of a few mmol N m-3 per day is a rate of about 1e-5 to 1e-4 in `kelp.toml`. Set `rate` and `active` in `kelp.toml` for a realistic case.
 
-**A forcing that varies in time (suggested change, not implemented).** Step 2d builds each case as `rate × time_signal(times, active)` (`source_dataset` and `sink_dataset` in `2d_make_kelp.py`): a constant rate, switched on inside the `active` windows. For a measured or modelled series, for example a seasonal cycle of kelp detritus production:
+### Your own kelp forcing (bypassing the defaults of step 2d)
 
-1. Add an optional key to the case in `kelp.toml`, for example `series = "kelp_source.csv"`, a file with the columns `date,rate` (the rate before the data_table scale, as `rate` now).
-2. In `2d_make_kelp.py`, when `series` is set, read the file with `pandas.read_csv(..., parse_dates=["date"])`, interpolate it onto `times` (`series.set_index("date")["rate"].reindex(times).interpolate("time")`), and use it in place of `case["rate"] * time_signal(...)`; ignore `rate` and `active` then.
-3. Stop if the series does not cover the time axis (`YEAR0`-01-01 to the last run year + 1), as `time_signal` does now for `active`, because the model stops if its clock leaves the axis.
-4. Choose `freq` no coarser than the series, since data_override interpolates linearly between records.
+Step 2d writes one simple forcing per case: a constant `rate`, switched on inside the `active` windows, the same in all 16 cells and, for the sink, in all the layers of `depth`. The model is not limited to that. COBALT reads every kelp field through FMS data_override at every time step, interpolating linearly in time between the records of the file, so a file can hold any time series, a different value in each cell, and, for the sink, any depth profile.
 
-For the sink, the series sets the rate in time only; the layers stay those of `depth`. A rate that also varies with depth would need a `(time, z)` table instead.
+**What the model reads** (the kelp lines of `model/data_table`; rates are before the data_table scale):
+
+| data_table field | file variable now | dimensions | what it is |
+|---|---|---|---|
+| `ndet_addition` | `ndet_addition` | (time, y, x) | N detritus flux into the bottom layer; × 1e-4 = mol N m-2 s-1 |
+| `pdet_addition`, `fedet_addition` | `ndet_addition` (scales 1e-7, 1e-11) | (time, y, x) | P and Fe fluxes; the same variable as N, so P:N and Fe:N are fixed |
+| `mask_addition_t` | `mask_addition_t` | (z, y, x) | weight multiplied into the source; only its top level is used, as a 2-D map |
+| `e_juptake_no3` | `e_juptake_no3` | (time, z, y, x) | NO3 uptake rate; × 1e-6 = mol N kg-1 s-1, capped each step by the NO3 there |
+| `e_juptake_po4`, `e_juptake_fed` | `e_juptake_no3` (scales 1e-5, 1e-9) | (time, z, y, x) | PO4 and Fe uptake, the same variable as NO3 |
+| `mask_e_juptake` | `mask_e_juptake` | (z, y, x) | weight multiplied into the sink, per cell |
+
+**Two ways to use your own file.** In both, keep the switch on in `kelp.toml` and run step 2d once: it writes the switches into `COBALT_input`, and `run.sh` checks that `model/INPUT/mask_addition.nc` or `mask_e_juptake.nc` exists.
+
+1. **Replace the link.** After step 2d, point the link to your file, for example `ln -sf /path/to/my_source.nc model/INPUT/mask_addition.nc`. Step 2d removes and rewrites this link every time it runs with the case enabled, so link your file again after each rerun of step 2d.
+2. **Change `model/data_table`.** Put your file name in the file column of the kelp lines (for example `./INPUT/my_source.nc`), and the variable names in the field-in-file column. Step 2d does not touch this file, so your setting survives reruns. The default file that step 2d writes is still there but no longer read. `run.sh` checks only the default name; if your file is missing, FMS stops when the model starts. This is also the way to give P and Fe (or PO4 and Fe) their own variables, and so their own ratios to N, instead of the fixed scales.
+
+**What your file must have** (the files of step 2d are examples: `ncdump -h model/INPUT/kelp/<STATION>/mask_addition.nc`):
+
+- **The model grid.** The kelp lines use the interpolation `none`, so the file is not regridded: x, y are the 4 × 4 cell centres of `ocean_hgrid.nc`, and z is the 75 layers of `vgrid_75_2m.nc`, as in the files of step 2d. For a file on another grid, use `bilinear` in the interpolation column.
+- **A time axis that covers the run.** The model stops if its clock leaves the file's time axis. In `repeat` mode the clock goes back to Jan 1 of `YEAR0` at every segment, so the axis must cover `YEAR0`-01-01 to `YEAR0`+1-01-01. In `sequential` mode it must cover every run year. Use a `units` and `calendar` attribute on time, as step 2d does (`days since 1993-01-01`, `gregorian`), and an unlimited time dimension.
+- **Format and units.** NETCDF3_CLASSIC (what step 2d writes), with the rates before the data_table scale, or change the scale to match your units. A time step no coarser than the changes you want to resolve: between records the value is a linear ramp.
+- **True 1D.** Steps 2–3 make the 16 cells the same column. A file with different values per cell makes them differ; give all cells the same values to keep the run 1D.
+
+**Example scripts (`examples/`).** Two scripts write such files, one for each method. They read `STATION`, `MODE` and `YEAR0/1` from `config.sh`, take the grid from the file of step 2d, write a daily time axis that covers the run (`repeat`: `YEAR0`; `sequential`: `YEAR0 … YEAR1`, the pattern repeated every year), and give all 16 cells the same values. Run them from the experiment folder, after step 2d with the case enabled; the settings are constants at the top of each script.
+
+| script | method | forcing | then |
+|---|---|---|---|
+| `examples/make_my_source.py` | 1, replace the link | three storm-like pulses of detritus (Gaussian in time; 15 Jan, 1 Mar, 20 Oct; peaks 0.3, 1.0, 0.5 × 1e-4 mol N m-2 s-1) on a background of 0.02, about 234 mol N m-2 per year; writes `forcing/my_source.nc` | `ln -sf "$PWD/forcing/my_source.nc" model/INPUT/mask_addition.nc`, again after every step 2d |
+| `examples/make_my_sink.py` | 2, change `model/data_table` | a growing season (sin², 1 Mar – 30 Sep) times a depth profile (e-folding 7 m, layers above 20 m); surface peak 1e-4 × 1e-6 = 1e-10 mol N kg-1 s-1, about 9 mmol N m-3 per day; writes `model/INPUT/my_sink.nc` | once: `sed -i 's\|"./INPUT/mask_e_juptake.nc"\|"./INPUT/my_sink.nc"      \|' model/data_table` |
+
+```bash
+python3 2d_make_kelp.py                    # with [source] enabled = true
+python3 examples/make_my_source.py
+ln -sf "$PWD/forcing/my_source.nc" model/INPUT/mask_addition.nc
+```
+
+**Or extend step 2d (not implemented).** To keep everything in `kelp.toml`, step 2d could read a series in place of `rate` and `active`: for example `series = "kelp_source.csv"` (columns `date,rate`), read with `pandas.read_csv(..., parse_dates=["date"])`, interpolated onto the time axis (`.set_index("date")["rate"].reindex(times).interpolate("time")`) and used in place of `case["rate"] * time_signal(...)` in `source_dataset` / `sink_dataset`, with a check that the series covers the axis.
 
 ## Starting from a spun-up column
 
