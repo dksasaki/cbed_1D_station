@@ -39,7 +39,7 @@ pixi install                    # python, nco, netCDF, compilers -> .pixi/
 pixi run install-fre-nctools    # clones and builds FRE-NCtools  -> opt/fre-nctools/bin/
 ```
 
-`install_fre_nctools.sh` does the build: it clones [FRE-NCtools](https://github.com/NOAA-GFDL/FRE-NCtools) into `opt/FRE-NCtools-src/`, then runs `autoreconf`, `configure`, `make` and `make install` with the compilers and netCDF from `.pixi/`. Run it through `pixi run`, not directly: it needs the compilers and `PIXI_PROJECT_ROOT` that pixi sets. It needs internet access (some clusters block it on compute nodes; use a login node). All experiments share this one installation.
+`install_fre_nctools.sh` does the build: it clones [FRE-NCtools](https://github.com/NOAA-GFDL/FRE-NCtools) into `opt/FRE-NCtools-src/`, then runs `autoreconf`, `configure`, `make` and `make install` with the compilers and netCDF from `.pixi/`. Run it through `pixi run`, not directly: it needs the compilers and `PIXI_PROJECT_ROOT` that pixi sets. It needs internet access (some clusters block it on compute nodes; use a login node). All experiments share this one installation: in an experiment folder, `pixi shell --manifest-path /path/to/clone/pixi.toml` puts its python and FRE-NCtools on PATH (leave it with `exit` before `sbatch`).
 
 ### 2.1 Step 5 only: install the CBED solver separately
 
@@ -94,13 +94,13 @@ The model run (`run.sh`) does not use the pixi tools. It loads the compilers and
 
 All of them are plain text files in the experiment copy. Nothing generates them, and the values in git are those of the system this setup was built on.
 
-**For your system (always):**
+**For your system (always):** the "Adapting to your machine" table of [station_1d_simple/README.md](station_1d_simple/README.md#adapting-to-your-machine) gives, for each setting, what it must contain and which step checks it.
 
 | file | what to change |
 |---|---|
 | `config.sh` | `EXE` (your MOM6SIS2 build); the input data paths `CBED_IC`, `IC_DIR`, `DATASETS`, `DEPOSITION_DIR`, `GLORYS_DIR`, `COBALT_DIR`, `ERA5_DIR` |
 | `model/env.sh` | the modules and library paths (compilers, MPI, netCDF) your executable was built with, and the MPI/UCX settings of your cluster |
-| `run.sh` | the `#SBATCH` lines at the top (partition, constraint, time limit) for your scheduler. The script is written for Slurm: without it, the segment loop must be run by hand |
+| `run.sh` | the `#SBATCH` lines at the top (partition, constraint, time limit) for your scheduler. The script is written for Slurm: without it, set `SEGS_PER_JOB` to `NSEG` and run `bash run.sh` |
 
 **For your station:**
 
