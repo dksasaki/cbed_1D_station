@@ -7,7 +7,7 @@
 # Writes  model/INPUT/grids/<STATION>/    the grid files and one .log per FRE-NCtools program
 #         model/INPUT/*.nc                links to the grid files the model reads
 #
-# Needs the FRE-NCtools programs on PATH ("source config.sh" puts them there).
+# Needs the FRE-NCtools programs on PATH (run it inside "pixi shell", see README).
 #
 set -e
 source config.sh

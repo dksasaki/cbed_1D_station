@@ -15,8 +15,8 @@
 #                  BGC and sediment state carries on, the clock goes back to Jan 1
 # MODE=sequential  segments YEAR0..YEAR1, each simulating its own year
 #
-# Jobs, as done for the GofME experiments: each job runs at most SEGS_PER_JOB
-# new segments (a segment takes ~35-45 min, so 10 fit in the 8-hour limit),
+# Jobs: each job runs at most SEGS_PER_JOB new segments (a segment takes
+# roughly 35-50 min on one core, so about 10 fit in the 8-hour limit),
 # then submits the next job under the same name, until all segments are done.
 # Finished segments (RESTART_<segment> exists) are always skipped, so
 # "sbatch run.sh" by hand also continues where the last job stopped.

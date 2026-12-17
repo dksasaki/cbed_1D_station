@@ -3,7 +3,8 @@
 #
 # Edit this file, then follow the steps in README.md.
 # It is read by every step (0_link_data.sh ... run.sh).
-# Run "source config.sh" once in your shell so the tools below are on PATH.
+# It only holds settings: the tools (python, FRE-NCtools) come from the pixi
+# environment of the repository clone, see README ("Building the experiment").
 # =============================================================================
 
 # --- station -----------------------------------------------------------------
@@ -46,9 +47,3 @@ DEPOSITION_DIR=/projects/schultz/d.sasaki/km_scale_model/mom6cobalt_25th/mom_too
 GLORYS_DIR=/home/d.sasaki/schultz/data/glorys/nwa25_regional/monthly_average
 COBALT_DIR=/home/d.sasaki/scratch/mom_experiments2/202611_cbed/202611_nocbed/outputs_raw/raw    # 202611_nocbed monthly means, 2018-01..2021-02
 ERA5_DIR=/home/d.sasaki/schultz/d.sasaki/experiments/inputs_ref/20260622_consolidating_inputs    # ERA5_<var>_<year>_padded.nc, 1993-2025
-
-# --- tools -------------------------------------------------------------------
-# the repository clone (the folder with pixi.toml, see README); the default works inside the repo
-PIXI_ROOT=$(dirname "$PWD")
-
-export PATH="$PIXI_ROOT/.pixi/envs/default/bin:$PIXI_ROOT/opt/fre-nctools/bin:$PATH"

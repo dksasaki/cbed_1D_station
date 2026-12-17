@@ -1,12 +1,13 @@
 # station_1d_simple
 
-A single-column MOM6 + SIS2 + COBALT + CBED experiment at one station: a 0.4° box of 4 × 4 ocean cells with a flat bottom, nudged toward GLORYS (T, S) and NEUS25 COBALT (O2, NO3, PO4, SiO4, DIC, Alk, Fe), with optional kelp sources and sinks.
+A single-column MOM6 + SIS2 + COBALT + CBED experiment at one station: a 0.4° box of 4 × 4 ocean cells with a flat bottom (the 4 × 4 is inherited from the single-column setup this one is based on; all 16 cells are the same column, see [True 1D](#true-1d)), nudged toward GLORYS (T, S) and NEUS25 COBALT (O2, NO3, PO4, SiO4, DIC, Alk, Fe), with optional kelp sources and sinks.
 
 **This folder is the experiment.** Copy it, edit `config.sh`, and run the steps below in order. The scripts at the top prepare the model. `model/` is the model's run directory: everything MOM6 reads and writes, and nothing else.
 
 ## Contents
 
 - [Building the experiment](#building-the-experiment)
+- [Adapting to your machine](#adapting-to-your-machine)
 - [True 1D](#true-1d)
 - [CBED on or off](#cbed-on-or-off)
 - [Kelp](#kelp)
@@ -39,6 +40,7 @@ my_experiment/
 ├── examples/                 not steps: kelp forcing that varies in time (see "Your own kelp forcing")
 │   ├── make_my_source.py     source pulses -> forcing/my_source.nc
 │   └── make_my_sink.py       seasonal, depth-dependent sink -> model/INPUT/my_sink.nc
+├── forcing/                  written by examples/make_my_source.py
 └── model/                    the run directory
     ├── MOM_input, MOM_override, SIS_*, COBALT_*, field_table, data_table,
     │   diag_table*, input.nml.base, env.sh
@@ -65,8 +67,8 @@ my_experiment/
 cp -r station_1d_simple /path/to/my_experiment
 cd /path/to/my_experiment
 
-# edit config.sh: station, executable, run mode, data paths, PIXI_ROOT
-source config.sh                # puts FRE-NCtools and python on PATH (once per shell)
+# edit config.sh: station, executable, run mode, data paths (see "Adapting to your machine")
+pixi shell --manifest-path /path/to/clone/pixi.toml   # the clone's python and FRE-NCtools; installs nothing here
 
 ./0_link_data.sh                # global inputs  -> model/INPUT/*.nc (links), model/mom6, experiment.txt
 ./1_make_grid.sh                # station grid   -> model/INPUT/grids/<STATION>/
@@ -74,14 +76,15 @@ python3 2_make_cbed.py          # CBED initial state -> model/INPUT/cbed/<STATIO
 python3 2b_make_glorys.py       # T, S, SSH initial state -> model/INPUT/glorys/<STATION>/
 python3 2c_make_bgc.py          # COBALT tracer initial state -> model/INPUT/bgc/<STATION>/
 python3 2d_make_kelp.py         # kelp sources and sinks -> model/INPUT/kelp/<STATION>/, and the kelp switches (see "Kelp")
-python3 2e_make_kelp_ic.py      # kelp pools in the CBED initial state, if needed (after steps 2d, 2 and 5)
+python3 2e_make_kelp_ic.py      # kelp pools in the CBED initial state, if needed (see "Kelp")
 python3 3_make_sponge.py        # nudging files  -> model/INPUT/sponge/<STATION>/   (a few minutes)
 python3 4_make_jpoc.py          # ONLY for the biot_bioi executable, see below
 
+exit                            # leave the pixi shell: the job would inherit its PATH
 sbatch -J $(basename $PWD) run.sh    # run, as a job named after the experiment
 ```
 
-All steps are run from the experiment folder (the top), not from `model/`.
+All steps are run from the experiment folder (the top), not from `model/`. Before a second run in the same folder, move `model/history` and `model/RESTART_seg*` aside: `run.sh` skips segments whose `RESTART_segNN` exists.
 
 | step | what it does | reads | writes |
 |---|---|---|---|
@@ -97,7 +100,28 @@ All steps are run from the experiment folder (the top), not from `model/`.
 | `5_spinup_cbed.py` | optional, after a run: the CBED state in equilibrium with this column's forcing (offline Newton–Krylov, no first guess, one cell copied to all 16, about 5 min); replaces the step 2 state, which is kept as `generic_CBED.res.from_step2.nc`. Needs cbed_R2py; see "Step 5" below. Rerun step 2e after it if the kelp CBED state is used | `CBED_FORCING_RUN`, `CBED_TOOLS`, `DEPTH`, `cbed_spinup.toml` | `model/INPUT/cbed/<STATION>/generic_CBED.res.nc`, `build.log`, `source.txt` |
 | `run.sh` | runs the segments in `model/`, `SEGS_PER_JOB` per job, then submits the next job. Checks first that the kelp files and the CBED state the switches need are there | `MODE`, `YEAR0/1`, `NSEG`, `SEGS_PER_JOB`, `ERA5_DIR`, `CBED`, the switches in `model/COBALT_input` | `model/history/<seg>/`, `model/RESTART_<seg>/` |
 
-**Jobs.** This follows how the GofME experiments were run. Each job runs at most `SEGS_PER_JOB` new segments (default 10; a segment takes about 35–45 min, and the limit is 8 h). If segments remain, it submits the next job under the same name, until all are done. A failed segment stops the chain; fix the problem and `sbatch` again, which continues after the last finished segment. For a slow station (the slope runs took up to 46 min per segment), use `SEGS_PER_JOB=9`. To run everything in one long job instead, set `SEGS_PER_JOB` to `NSEG` and submit with a longer limit, e.g. `sbatch -J name --time=1-12:00:00 run.sh`.
+**Jobs.** Each job runs at most `SEGS_PER_JOB` new segments (default 10; a segment takes roughly 35–50 min on one core, and the limit in `run.sh` is 8 h). If segments remain, it submits the next job under the same name, until all are done. A failed segment stops the chain; fix the problem and `sbatch` again, which continues after the last finished segment. If segments take about 50 min or more, 10 do not fit in 8 h: use `SEGS_PER_JOB=9`. To run everything in one long job instead, set `SEGS_PER_JOB` to `NSEG` and submit with a longer limit, e.g. `sbatch -J name --time=1-12:00:00 run.sh`.
+
+## Adapting to your machine
+
+The paths in `config.sh`, the job header of `run.sh` and `model/env.sh` are those of the machine this template was built on. Edit them before step 0. "Checked by" says which step stops with a message when a file is missing; a step that is not listed fails only when the model or a script opens the file.
+
+| setting | what it points to | what it must contain | checked by |
+|---|---|---|---|
+| `pixi shell --manifest-path` | the repository clone | `pixi.toml`, with `pixi install` and `pixi run install-fre-nctools` done | step 1 fails if `make_hgrid` is not found |
+| `EXE` (`config.sh`) | your MOM6SIS2 executable | the sinksource build (kelp), or the biot_bioi build (then step 4) | step 0 |
+| `CBED_IC` | a regional CBED solution | the CBED state that step 2 takes the nearest wet column from | step 2, when it opens the file |
+| `IC_DIR` | initial states and the regional grid | `glorys_ic_<YEAR0>-01-01.nc` (step 0 links the 2018 file), `bgc_woa_esper_ics_1993_2023-04_update2.nc`, `vgrid_75_2m.nc`, `diag_dz.nc`, `ocean_hgrid.nc`, `ocean_topog.nc` | step 0 (its links), steps 2b, 2c |
+| `DATASETS` | other model inputs | `seawifs-clim-1997-2010.1440x1080.v20180328.nc`, `geothermal_davies2013_v1.nc`, `diag_rho2.nc` | step 0 |
+| `DEPOSITION_DIR` | atmospheric deposition | `esm4_{dry,wet}{fe,dust,noy,nh4}_climo_1993-2014.nc` | step 0 |
+| `GLORYS_DIR` | monthly GLORYS means (T, S nudging) | `<year>-<month>.nc` for every month of the run years | step 3 |
+| `COBALT_DIR` | monthly means of a regional COBALT run (BGC nudging) | `*.cobalt_tracers_<year>_<month>.nc` for every month of the run years; `*.cobalt_btm_<YEAR0>_*.nc` for step 4 | steps 3, 4 |
+| `ERA5_DIR` | atmospheric forcing | `ERA5_<var>_<year>_padded.nc` for every run year | `run.sh`, before each segment |
+| `CBED_FORCING_RUN`, `CBED_TOOLS` | step 5 only | see [Step 5](#step-5-a-cbed-state-in-equilibrium-with-this-column-optional) | step 5 |
+| `#SBATCH` lines of `run.sh` | Slurm: 1 node, 1 task, 8 h, partition `short`, `--constrain=ib,cascadelake` | the partition, constraint and time limit of your cluster | not checked |
+| `model/env.sh` | the Intel 2025.0.4 modules, the library paths of the build, UCX/OpenMPI settings for Mellanox (mlx5) cards | the environment your `EXE` was built with; `run.sh` starts the model with `mpiexec -np 1 ./mom6` | not checked: the model fails to start |
+
+Without Slurm, set `SEGS_PER_JOB` to `NSEG` and run `bash run.sh`: all segments then run in one go, and `sbatch` is never called.
 
 ## True 1D
 
@@ -128,10 +152,17 @@ The sinksource executable can add kelp sources and sinks, read through FMS data_
 
 - **Settings.** The rate, the active windows and the time step of each case are in `kelp.toml`. For the sink, `depth` is a `[top, bottom]` range of nominal layer centres (from `vgrid_75_2m.nc`) above `DEPTH`. The forcing is the same in all 16 cells. The time axis runs from `YEAR0` to the last run year + 1; in `repeat` mode every segment replays `YEAR0`'s windows. For a time series, a map or a depth profile instead, see [Your own kelp forcing](#your-own-kelp-forcing-bypassing-the-defaults-of-step-2d).
 - **Switches: set them in `kelp.toml` only.** `[source] enabled` and `[sink] enabled` are the switches. Step 2d writes them into `do_external_source` / `do_external_sink` of `model/COBALT_input` (the file COBALT reads them from) and of `model/input.nml.base` (`&generic_COBALT_nml`, read but not used), and logs it in `kelp/<STATION>/build.log`. Do not edit those lines by hand. Step 2d also deletes the file and link of a disabled case. Before the first segment, `run.sh` stops if a switch is on and its file is missing.
-- **Rerun steps 2d and 2e** after changing `kelp.toml`, `YEAR0/1`, `MODE` or `CBED`.
-- **Kelp pools.** With the source on and `CBED=on`, CBED reads `cbed_om1/2/3_kelp` from its initial state even on a cold start, and stops if they are missing; in every other setting it does not have them. Step 2e creates `generic_CBED.res.kelp.nc`, the step 2/5 state plus these pools as zeros, exactly in that case, and deletes a leftover one otherwise. `run.sh` then starts CBED from it, and stops if it is missing or older than `generic_CBED.res.nc`, so rerun step 2e after steps 2 or 5. COBALT's `ndet_kelp` starts at zero through `ndet_kelp_requires_restart = f` in `model/field_table`.
+- **Kelp pools.** CBED has the kelp pools `cbed_om1/2/3_kelp` only with the source on **and** `CBED=on`; it then reads them from its initial state even on a cold start, and stops if they are missing. Step 2e makes them as zeros, in a copy of the step 2/5 state:
+
+  | | `CBED=on` | `CBED=off` |
+  |---|---|---|
+  | **source on** | 2e writes `generic_CBED.res.kelp.nc`; `run.sh` links it and stops if it is missing or older than `generic_CBED.res.nc` | no pools; the kelp detritus joins COBALT's own bottom rain |
+  | **source off** | no pools; 2e deletes any leftover kelp copy | no pools |
+
+  COBALT's `ndet_kelp` starts at zero through `ndet_kelp_requires_restart = f` in `model/field_table`.
+- **Rerun steps 2d and 2e** after changing `kelp.toml`, `YEAR0/1`, `MODE` or `CBED`, and step 2e after steps 2 or 5.
 - **Diagnostics.** `model/diag_table*` keeps the kelp lines of CBED (`cbed_om1/2/3_kelp_conc`, `cbed_burial_om_kelp`) in every setting. Without the source (or with `CBED=off`) these fields are not registered, and FMS writes a warning for each in `model.err`; the run is not affected. There is no need to edit `diag_table` when the switches change.
-- **The default rates are stress-test values**, not realistic kelp fluxes. The source puts 1.0 × 1e-4 = 1e-4 mol N m-2 s-1 into the bottom layer for 8 days (3–10 Jan), about 70 mol N m-2 in total. The data_table scales of the source (`ndet_addition` 1e-4, `pdet_addition` 1e-7, `fedet_addition` 1e-11) were 100 times larger in 202611_kelp; they read the same field, so change them together to keep P:N and Fe:N, or change `rate` in `kelp.toml`. The sink takes 1e-6 mol N kg-1 s-1 (about 89 mol N m-3 per day: × 86400 s × 1025 kg m-3) from every layer in 0–20 m over Apr–Jun, capped by the NO3 there, so it empties those layers of NO3 within a time step. A kelp-like uptake of a few mmol N m-3 per day is a rate of about 1e-5 to 1e-4 in `kelp.toml`. Set `rate` and `active` in `kelp.toml` for a realistic case.
+- **The default rates are stress-test values**, not realistic kelp fluxes. The source puts 1.0 × 1e-4 = 1e-4 mol N m-2 s-1 into the bottom layer for 8 days (3–10 Jan), about 70 mol N m-2 in total. The data_table scales of the source (`ndet_addition` 1e-4, `pdet_addition` 1e-7, `fedet_addition` 1e-11) read the same field, so change them together to keep P:N and Fe:N, or change `rate` in `kelp.toml`. The sink takes 1e-6 mol N kg-1 s-1 (about 89 mol N m-3 per day: × 86400 s × 1025 kg m-3) from every layer in 0–20 m over Apr–Jun, capped by the NO3 there, so it empties those layers of NO3 within a time step. A kelp-like uptake of a few mmol N m-3 per day is a rate of about 1e-5 to 1e-4 in `kelp.toml`. Set `rate` and `active` in `kelp.toml` for a realistic case.
 
 ### Your own kelp forcing (bypassing the defaults of step 2d)
 
@@ -173,13 +204,12 @@ python3 examples/make_my_source.py
 ln -sf "$PWD/forcing/my_source.nc" model/INPUT/mask_addition.nc
 ```
 
-**Or extend step 2d (not implemented).** To keep everything in `kelp.toml`, step 2d could read a series in place of `rate` and `active`: for example `series = "kelp_source.csv"` (columns `date,rate`), read with `pandas.read_csv(..., parse_dates=["date"])`, interpolated onto the time axis (`.set_index("date")["rate"].reindex(times).interpolate("time")`) and used in place of `case["rate"] * time_signal(...)` in `source_dataset` / `sink_dataset`, with a check that the series covers the axis.
+> [!note]- Not implemented: step 2d reading a series from kelp.toml
+> A design note, not an option. To keep everything in `kelp.toml`, step 2d could read a series in place of `rate` and `active`: for example `series = "kelp_source.csv"` (columns `date,rate`), read with `pandas.read_csv(..., parse_dates=["date"])`, interpolated onto the time axis (`.set_index("date")["rate"].reindex(times).interpolate("time")`) and used in place of `case["rate"] * time_signal(...)` in `source_dataset` / `sink_dataset`, with a check that the series covers the axis.
 
 ## Starting from a spun-up column
 
 Copy the last `RESTART_segNN` of an earlier run to a folder, set `IC_MODE=restart` and `IC_RESTART=<that folder>`. The CBED state still comes from `model/INPUT/cbed/<STATION>/` (step 2, or step 5 run before the restart). `IC_MODE=cold` (default) starts from the GLORYS and WOA/ESPER files.
-
-Before a second run, move `model/history` and `model/RESTART_seg*` aside: `run.sh` skips segments whose `RESTART_segNN` exists.
 
 ## Step 5: a CBED state in equilibrium with this column (optional)
 
@@ -201,7 +231,7 @@ Two settings in `config.sh` point to what step 5 needs. Both are empty by defaul
 | `*.ocean_daily.nc` | daily salinity, of which the bottom value is taken |
 | `*.ocean_cbed_day.nc` | porosity as the model reads it |
 
-A segment folder in `model/history/` holds one year, which is what is needed. The default `model/diag_table` (`diag_table_no_daily`) writes all four files. **`diag_table_with_daily` does not write `ocean_cbed_day`** (checked in the two files), so a run made with it cannot be used for step 5.
+A segment folder in `model/history/` holds one year, which is what is needed. The default `model/diag_table` (`diag_table_no_daily`) writes all four files. **`diag_table_with_daily` does not write `ocean_cbed_day`**, so a run made with it cannot be used for step 5.
 
 **What `CBED_TOOLS` must contain.** The pixi environment `.pixi/` of cbed_R2py (python, R, rpy2, `cbed2py`) and `scripts/cbed_wrapper.py`. Step 5 imports `cbed_wrapper` and uses it for the point setup (forcing, sinking velocity, porosity, organic-matter fractions), so the solver is the same as for the regional solution. The settings of the solver are in `cbed_spinup.toml`, a copy of the `[cbed]` part of cbed_R2py's `config.toml`, so this experiment keeps its own settings. Only `method = "newton_krylov"` is supported by step 5.
 
@@ -261,16 +291,16 @@ These are plain files. Nothing generates them.
 | file | what to change |
 |---|---|
 | `model/MOM_override` | **nudging**: the block at the end. To run without it, set `SPONGE` and `DO_SPONGE_GENERIC_TRACER` to `False` |
-| `model/data_table` | **kelp**: the last block (see "Kelp"). **porosity**: the `por` line is a constant (true 1D). **biot_bioi executable**: uncomment the `cbed_jpoc_mean` line (and run step 4). CO2 is a constant 360 ppm here |
+| `model/data_table` | **kelp**: the last block (see "Kelp"). **porosity**: the `por` line is a constant (true 1D). **biot_bioi executable**: uncomment the `cbed_jpoc_mean` line (and run step 4); without it the biot_bioi executable stops, and the sinksource executable ignores the line. CO2 is a constant 360 ppm here |
 | `model/diag_table` | output. `diag_table_no_daily` (default) or `diag_table_with_daily`: `ln -sf diag_table_with_daily model/diag_table` |
 | `model/input.nml.base` | the namelist. `run.sh` fills in the `@...@` placeholders for each segment and writes `model/input.nml` |
 | `model/MOM_input`, `model/SIS_*`, `model/field_table` | the physics and BGC setup, shared with the other station templates |
 
 ## Installing the tools (pixi)
 
-Steps 1–4 need python (numpy, xarray, dask, netCDF4, cftime) and the FRE-NCtools programs. The repository folder (one level up) installs both, once per clone: see its README.
+Steps 1–4 need python (numpy, xarray, dask, netCDF4, cftime) and the FRE-NCtools programs. The repository clone installs both, once: `pixi install && pixi run install-fre-nctools` in the clone (see its README).
 
-`source config.sh` puts `$PIXI_ROOT/.pixi/envs/default/bin` and `$PIXI_ROOT/opt/fre-nctools/bin` on PATH (no `pixi shell` needed). All experiments share this one installation. `PIXI_ROOT` defaults to the folder above the experiment, which is right for `station_1d_simple` inside the repository. For a copy elsewhere, set it to the path of the clone.
+All experiments use that one installation, wherever their folder is. `pixi shell --manifest-path /path/to/clone/pixi.toml`, run in the experiment folder, starts a shell with the clone's python and `opt/fre-nctools/bin` on PATH; it installs nothing in the experiment folder. Leave it with `exit` before `sbatch`, so that the job does not inherit its PATH. For one command without a shell: `pixi run --manifest-path /path/to/clone/pixi.toml python3 3_make_sponge.py`.
 
 What does not use this environment: the model (`run.sh`) uses `model/env.sh`, and step 5 uses its own environment, the pixi env in `CBED_TOOLS`.
 
@@ -278,4 +308,3 @@ What does not use this environment: the model (`run.sh`) uses `model/env.sh`, an
 
 - `COBALT_DIR` (202611_nocbed) has monthly means for 2018-01 to 2021-02, and GLORYS ends in 2019. Step 3 needs every month of the run years, so `sequential` runs stay within 2018–2019. `repeat` mode only needs `YEAR0` (2018 here, as in `config.sh`).
 - Forcing is ERA5 (`ERA5_DIR`, 1993–2025); `run.sh` links the year being run. GLORYS monthly means exist for 1993–2019.
-- The biot_bioi executable **stops** if the `cbed_jpoc_mean` line is commented. The sinksource executable ignores it.

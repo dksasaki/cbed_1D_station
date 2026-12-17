@@ -4,7 +4,7 @@
 #   pixi install                    # python, nco, netcdf, compilers -> .pixi/
 #   pixi run install-fre-nctools    # builds FRE-NCtools             -> opt/fre-nctools/
 #
-# An experiment's config.sh then puts both on PATH (PIXI_ROOT there = this folder).
+# Experiments use them through "pixi shell --manifest-path <this folder>/pixi.toml".
 # The model itself (run.sh) does not use this environment.
 
 [workspace]

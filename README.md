@@ -69,7 +69,7 @@ In the copy, edit the configuration files listed below, then follow [station_1d_
 flowchart TD
     subgraph R1["Run 1: prepare and run with the regional CBED state"]
         direction TB
-        A["cp -r station_1d_simple my_experiment<br>edit config.sh, source config.sh"] --> C["0_link_data.sh<br>global inputs, executable"]
+        A["cp -r station_1d_simple my_experiment<br>edit config.sh, pixi shell"] --> C["0_link_data.sh<br>global inputs, executable"]
         C --> D["1_make_grid.sh<br>station grid"]
         D --> E["2_make_cbed.py, 2b_make_glorys.py, 2c_make_bgc.py<br>initial states: CBED, T/S, BGC"]
         E --> K1["2d_make_kelp.py, 2e_make_kelp_ic.py<br>kelp forcing and pools (optional)"]
@@ -98,7 +98,7 @@ All of them are plain text files in the experiment copy. Nothing generates them,
 
 | file | what to change |
 |---|---|
-| `config.sh` | `EXE` (your MOM6SIS2 build); the input data paths `CBED_IC`, `IC_DIR`, `DATASETS`, `DEPOSITION_DIR`, `GLORYS_DIR`, `COBALT_DIR`, `ERA5_DIR`; `PIXI_ROOT` = the path of this clone, if the experiment is not inside it |
+| `config.sh` | `EXE` (your MOM6SIS2 build); the input data paths `CBED_IC`, `IC_DIR`, `DATASETS`, `DEPOSITION_DIR`, `GLORYS_DIR`, `COBALT_DIR`, `ERA5_DIR` |
 | `model/env.sh` | the modules and library paths (compilers, MPI, netCDF) your executable was built with, and the MPI/UCX settings of your cluster |
 | `run.sh` | the `#SBATCH` lines at the top (partition, constraint, time limit) for your scheduler. The script is written for Slurm: without it, the segment loop must be run by hand |
 
